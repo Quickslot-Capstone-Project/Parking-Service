@@ -1,0 +1,241 @@
+name: Reusable Manual Release
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+      service_name:
+        required: true
+        type: string
+      image_name:
+        required: true
+        type: string
+      helm_values_key:
+        required: true
+        type: string
+      dev_manifest_path:
+        required: false
+        default: "eks-deployment/argocd/environments/dev.yaml"
+        type: string
+      prod_manifest_path:
+        required: false
+        default: "eks-deployment/argocd/environments/prod.yaml"
+        type: string
+      dev_values_path:
+        required: false
+        default: "eks-deployment/helm/values/argocd-dev.yaml"
+        type: string
+      prod_values_path:
+        required: false
+        default: "eks-deployment/helm/values/argocd-prod.yaml"
+        type: string
+      aws_region:
+        required: false
+        default: "us-east-1"
+        type: string
+      aws_account_id:
+        required: false
+        default: "533595510771"
+        type: string
+      infra_repository:
+        required: false
+        default: "Quickslot-Capstone-Project/Parking-System-ArgoCD"
+        type: string
+      infra_ref:
+        required: false
+        default: "master"
+        type: string
+      dev_infra_ref:
+        required: false
+        default: "master"
+        type: string
+      prod_infra_ref:
+        required: false
+        default: "master"
+        type: string
+    secrets:
+      AWS_ROLE_ARN:
+        required: true
+      TOKEN:
+        required: true
+      EMAIL_USERNAME:
+        required: false
+      EMAIL_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  promote:
+    name: Promote Last Dev Image to Prod
+    runs-on: ubuntu-latest
+    outputs:
+      image_repository: ${{ steps.meta.outputs.image_repository }}
+      release_version: ${{ steps.meta.outputs.release_version }}
+      source_sha: ${{ steps.meta.outputs.source_sha }}
+      released_at: ${{ steps.meta.outputs.released_at }}
+    steps:
+      - name: Checkout Dev ArgoCD Repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.infra_repository }}
+          ref: ${{ inputs.dev_infra_ref }}
+          token: ${{ secrets.TOKEN }}
+          path: dev-infra-repo
+
+      - name: Checkout Infra Repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.infra_repository }}
+          ref: ${{ inputs.prod_infra_ref }}
+          token: ${{ secrets.TOKEN }}
+          path: infra-repo
+
+      - name: Install yq
+        shell: bash
+        run: |
+          sudo wget -q https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64 -O /usr/local/bin/yq
+          sudo chmod +x /usr/local/bin/yq
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ inputs.aws_region }}
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Prepare Release Metadata
+        id: meta
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SERVICE_NAME: ${{ inputs.service_name }}
+          IMAGE_NAME: ${{ inputs.image_name }}
+          AWS_ACCOUNT_ID: ${{ inputs.aws_account_id }}
+          AWS_REGION: ${{ inputs.aws_region }}
+          HELM_VALUES_KEY: ${{ inputs.helm_values_key }}
+          DEV_VALUES: dev-infra-repo/${{ inputs.dev_values_path }}
+        run: |
+          expected_prefix="${SERVICE_NAME}-"
+          if [[ "${RELEASE_TAG}" == "${expected_prefix}"* ]]; then
+            release_version="${RELEASE_TAG#${expected_prefix}}"
+          else
+            release_version="${RELEASE_TAG}"
+          fi
+
+          if [[ ! "${release_version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z._-]+)?$ ]]; then
+            echo "Release tag must be in the format vX.Y.Z or ${SERVICE_NAME}-vX.Y.Z"
+            exit 1
+          fi
+
+          image_repository="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${IMAGE_NAME}"
+          source_sha="$(yq -r '.[strenv(HELM_VALUES_KEY)].deployment.image.tag' "${DEV_VALUES}")"
+
+          if [[ -z "${source_sha}" || "${source_sha}" == "null" ]]; then
+            echo "No dev image tag found for ${HELM_VALUES_KEY} in ${DEV_VALUES}"
+            exit 1
+          fi
+
+          current_repository="$(yq -r '.[strenv(HELM_VALUES_KEY)].deployment.image.repository' "${DEV_VALUES}")"
+          if [[ -n "${current_repository}" && "${current_repository}" != "null" ]]; then
+            image_repository="${current_repository}"
+          fi
+
+          released_at="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+
+          echo "image_repository=${image_repository}" >> "$GITHUB_OUTPUT"
+          echo "release_version=${release_version}" >> "$GITHUB_OUTPUT"
+          echo "source_sha=${source_sha}" >> "$GITHUB_OUTPUT"
+          echo "released_at=${released_at}" >> "$GITHUB_OUTPUT"
+
+      - name: Pull SHA Image
+        shell: bash
+        run: docker pull "${{ steps.meta.outputs.image_repository }}:${{ steps.meta.outputs.source_sha }}"
+
+      - name: Retag Release Image
+        shell: bash
+        run: docker tag "${{ steps.meta.outputs.image_repository }}:${{ steps.meta.outputs.source_sha }}" "${{ steps.meta.outputs.image_repository }}:${{ steps.meta.outputs.release_version }}"
+
+      - name: Push Release Image
+        shell: bash
+        run: docker push "${{ steps.meta.outputs.image_repository }}:${{ steps.meta.outputs.release_version }}"
+
+      - name: Update Prod Values
+        shell: bash
+        env:
+          PROD_VALUES: infra-repo/${{ inputs.prod_values_path }}
+          HELM_VALUES_KEY: ${{ inputs.helm_values_key }}
+          IMAGE_REPOSITORY: ${{ steps.meta.outputs.image_repository }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.release_version }}
+        run: |
+          if [[ "$(yq 'has(strenv(HELM_VALUES_KEY))' "${PROD_VALUES}")" != "true" ]]; then
+            echo "Missing Helm values key ${HELM_VALUES_KEY} in ${PROD_VALUES}"
+            exit 1
+          fi
+
+          yq -i '
+            .[strenv(HELM_VALUES_KEY)].deployment.image.repository = strenv(IMAGE_REPOSITORY) |
+            .[strenv(HELM_VALUES_KEY)].deployment.image.tag = strenv(RELEASE_VERSION)
+          ' "${PROD_VALUES}"
+
+      - name: Commit Prod Values Changes
+        shell: bash
+        working-directory: infra-repo
+        env:
+          SERVICE_NAME: ${{ inputs.service_name }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.release_version }}
+        run: |
+          if git diff --quiet; then
+            echo "No values changes detected."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "${{ inputs.prod_values_path }}"
+          git commit -m "release: promote ${SERVICE_NAME} to ${RELEASE_VERSION}"
+          git push origin "HEAD:${{ inputs.prod_infra_ref }}"
+
+  notify:
+    name: Send Release Notification
+    needs: promote
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Mail Configuration
+        id: mail_config
+        shell: bash
+        env:
+          EMAIL_USERNAME: ${{ secrets.EMAIL_USERNAME }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+        run: |
+          if [[ -n "${EMAIL_USERNAME}" && -n "${EMAIL_PASSWORD}" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Send SMTP Notification
+        if: ${{ steps.mail_config.outputs.enabled == 'true' }}
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.EMAIL_USERNAME }}
+          password: ${{ secrets.EMAIL_PASSWORD }}
+          subject: "[prod] ${{ inputs.service_name }} released as ${{ needs.promote.outputs.release_version }}"
+          body: |
+            Service:      ${{ inputs.service_name }}
+            Environment:  production
+            Image:        ${{ needs.promote.outputs.image_repository }}:${{ needs.promote.outputs.release_version }}
+            Source SHA:   ${{ needs.promote.outputs.source_sha }}
+            Triggered by: ${{ github.actor }}
+            Run:          ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          to: ${{ secrets.EMAIL_USERNAME }}
+          from: "GitHub Actions <${{ secrets.EMAIL_USERNAME }}>"

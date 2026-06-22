@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: booking-service
+  namespace: sps-ns
+spec:
+  selector:
+    app: sps-booking
+  ports:
+    - port: 80
+      targetPort: 4003
+  type: ClusterIP

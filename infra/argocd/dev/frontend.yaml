@@ -1,0 +1,54 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: smart-parking-dev-frontend
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    ci.smartparking.io/last-built-sha: "bb8defd5b38f5e26596311ba8a293f5beb67bfdc"
+    ci.smartparking.io/last-built-at: "2026-04-27T11:43:15Z"
+    ci.smartparking.io/last-built-by: "nimeshsv814"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Nimesh-Capstone-Project/Parking-System.git
+    targetRevision: master
+    path: infra/helm
+    helm:
+      valueFiles:
+        - values/frontend.yaml
+      parameters:
+        - name: frontend.deployment.containers[0].image.repository
+          value: aws-frontend
+        - name: frontend.deployment.containers[0].image.tag
+          value: v1.0.0
+      values: |
+        namespace: dev
+        authService:
+          enabled: false
+        bookingService:
+          enabled: false
+        gatewayApi:
+          gateway:
+            enabled: false
+          httpRoute:
+            enabled: false
+        mongo:
+          enabled: false
+        notificationService:
+          enabled: false
+        parkingService:
+          enabled: false
+        paymentService:
+          enabled: false
+        schedulerService:
+          enabled: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
