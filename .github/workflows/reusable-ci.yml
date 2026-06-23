@@ -83,7 +83,7 @@ on:
         type: string
       infra_ref:
         required: false
-        default: "master"
+        default: "dev"
         type: string
       dev_infra_ref:
         required: false
