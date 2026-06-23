@@ -26,10 +26,9 @@ parkingService:
     name: parking-configmap
     data:
       PORT: "4002"
-      MONGO_URI: "mongodb://mongo-svc:27017/parkingdb"
-      JWT_SECRET: "smartparking_super_secret"
+      AWS_REGION: "us-east-1"
+      APPLICATION_SECRETS_MANAGER_SECRET_ID: "smart-parking-dev-application-secrets"
       CORS_ORIGIN: "*"
-      INTERNAL_API_KEY: "smartparking_internal_key"
   deployment:
     name: parking-deploy
     replicas: 1

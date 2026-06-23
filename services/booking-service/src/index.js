@@ -4,20 +4,31 @@ require("dotenv").config({ path: path.join(__dirname, "..", ".env.local"), overr
 const express = require("express");
 const cors = require("cors");
 const morgan = require("morgan");
-const aiRoutes = require("./routes/aiRoutes");
-const bookingRoutes = require("./routes/bookingRoutes");
+const { loadSecretsIntoEnv } = require("./config/secretsManager");
 
-const app = express();
+const buildApp = () => {
+  const aiRoutes = require("./routes/aiRoutes");
+  const bookingRoutes = require("./routes/bookingRoutes");
 
-app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
-app.use(express.json());
-app.use(morgan("dev"));
-app.use("/", bookingRoutes);
-app.use("/ai", aiRoutes);
-app.use("/api/ai", aiRoutes);
+  const app = express();
+  app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
+  app.use(express.json());
+  app.use(morgan("dev"));
+  app.use("/", bookingRoutes);
+  app.use("/ai", aiRoutes);
+  app.use("/api/ai", aiRoutes);
+
+  return app;
+};
 
 const start = async () => {
   try {
+    const secrets = await loadSecretsIntoEnv({ serviceName: "booking" });
+    if (secrets.loaded) {
+      console.log(`Loaded ${secrets.keys.length} booking service secret value(s) from AWS Secrets Manager`);
+    }
+
+    const app = buildApp();
     const port = process.env.PORT || 4003;
     app.listen(port, () => {
       console.log(`Booking service listening on port ${port}`);

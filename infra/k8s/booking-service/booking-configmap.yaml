@@ -5,11 +5,10 @@ metadata:
   namespace: sps-ns
 data:
   PORT: "4003"
-  MONGO_URI: "mongodb://mongo-svc:27017/bookingdb"
-  JWT_SECRET: "smartparking_super_secret"
+  AWS_REGION: "us-east-1"
+  APPLICATION_SECRETS_MANAGER_SECRET_ID: "smart-parking-dev-application-secrets"
   CORS_ORIGIN: "*"
   PARKING_SERVICE_URL: "http://parking-service"
   NOTIFICATION_SERVICE_URL: "http://notification-service"
-  INTERNAL_API_KEY: "smartparking_internal_key"
   BOOKING_HOLD_MINUTES: "10"
 

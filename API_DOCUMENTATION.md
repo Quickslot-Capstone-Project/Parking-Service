@@ -155,6 +155,5 @@ User sees their notifications. Admin sees all notifications.
 
 ## Seed Users
 
-- Admin: `admin@parking.com` / `Admin@123`
-- User: `user@parking.com` / `User@123`
+Seed user passwords must be configured through environment variables or AWS Secrets Manager. Do not commit seed passwords to source control.
 

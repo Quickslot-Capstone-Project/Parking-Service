@@ -2,8 +2,13 @@ const bcrypt = require("bcryptjs");
 const { insertUsersIfEmpty } = require("../models/User");
 
 const ensureSeedUsers = async () => {
-  const adminPassword = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD || "Admin@123", 10);
-  const userPassword = await bcrypt.hash(process.env.SEED_USER_PASSWORD || "User@123", 10);
+  if (!process.env.SEED_ADMIN_PASSWORD || !process.env.SEED_USER_PASSWORD) {
+    console.warn("Auth seed skipped: seed passwords are not configured");
+    return;
+  }
+
+  const adminPassword = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD, 10);
+  const userPassword = await bcrypt.hash(process.env.SEED_USER_PASSWORD, 10);
 
   const created = await insertUsersIfEmpty([
     {

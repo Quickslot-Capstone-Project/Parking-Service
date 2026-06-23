@@ -3,18 +3,22 @@ const express = require("express");
 const morgan = require("morgan");
 const cron = require("node-cron");
 const axios = require("axios");
+const { loadSecretsIntoEnv } = require("./config/secretsManager");
 
 const app = express();
 app.use(express.json());
 app.use(morgan("dev"));
 
-const bookingClient = axios.create({
-  baseURL: process.env.BOOKING_SERVICE_URL,
-  timeout: 15000,
-  headers: {
-    "x-internal-api-key": process.env.INTERNAL_API_KEY,
-  },
-});
+let bookingClient;
+
+const buildBookingClient = () =>
+  axios.create({
+    baseURL: process.env.BOOKING_SERVICE_URL,
+    timeout: 15000,
+    headers: {
+      "x-internal-api-key": process.env.INTERNAL_API_KEY,
+    },
+  });
 
 const runExpiryScan = async () => {
   try {
@@ -30,6 +34,12 @@ app.get("/health", (_req, res) => {
 });
 
 const start = async () => {
+  const secrets = await loadSecretsIntoEnv({ serviceName: "scheduler" });
+  if (secrets.loaded) {
+    console.log(`Loaded ${secrets.keys.length} scheduler service secret value(s) from AWS Secrets Manager`);
+  }
+
+  bookingClient = buildBookingClient();
   cron.schedule(process.env.CRON_SCHEDULE || "* * * * *", runExpiryScan);
   setTimeout(runExpiryScan, 5000);
 

@@ -119,10 +119,6 @@ export const AuthPage = () => {
               <button className="button-primary w-full" disabled={loading} type="submit">
                 {loading ? "Signing in..." : "Sign in"}
               </button>
-              <div className="rounded-2xl bg-ink/5 p-4 text-sm text-slate">
-                <p>Seed user: `user@parking.com` / `User@123`</p>
-                <p>Seed admin: `admin@parking.com` / `Admin@123`</p>
-              </div>
             </form>
           ) : (
             <form className="space-y-4" onSubmit={handleRegister}>

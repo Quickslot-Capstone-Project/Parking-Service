@@ -2,18 +2,29 @@ require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const morgan = require("morgan");
-const { connectDB } = require("./config/db");
-const paymentRoutes = require("./routes/paymentRoutes");
+const { loadSecretsIntoEnv } = require("./config/secretsManager");
 
-const app = express();
+const buildApp = () => {
+  const paymentRoutes = require("./routes/paymentRoutes");
 
-app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
-app.use(express.json());
-app.use(morgan("dev"));
-app.use("/", paymentRoutes);
+  const app = express();
+  app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
+  app.use(express.json());
+  app.use(morgan("dev"));
+  app.use("/", paymentRoutes);
+
+  return app;
+};
 
 const start = async () => {
   try {
+    const secrets = await loadSecretsIntoEnv({ serviceName: "payment" });
+    if (secrets.loaded) {
+      console.log(`Loaded ${secrets.keys.length} payment service secret value(s) from AWS Secrets Manager`);
+    }
+
+    const { connectDB } = require("./config/db");
+    const app = buildApp();
     await connectDB(process.env.MONGO_URI);
     const port = process.env.PORT || 4004;
     app.listen(port, () => {
