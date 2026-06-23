@@ -87,7 +87,7 @@ on:
         type: string
       dev_infra_ref:
         required: false
-        default: "master"
+        default: "dev"
         type: string
     secrets:
       SONAR_TOKEN:

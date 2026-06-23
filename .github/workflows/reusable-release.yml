@@ -49,7 +49,7 @@ on:
         type: string
       dev_infra_ref:
         required: false
-        default: "master"
+        default: "dev"
         type: string
       prod_infra_ref:
         required: false
